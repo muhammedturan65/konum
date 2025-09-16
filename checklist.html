@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Şube Ziyaret Checklist</title>
+    <style>
+        /* Genel Stil Ayarları */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f4f7f9;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+
+        /* Ana Konteyner */
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background-color: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+            overflow: hidden;
+        }
+
+        /* Başlık Alanı */
+        .header {
+            padding: 25px 30px;
+            background-color: #007bff;
+            color: white;
+            border-bottom: 1px solid #dee2e6;
+        }
+
+        .header h1 {
+            margin: 0;
+            font-size: 28px;
+        }
+        
+        /* Kontrol Paneli (Arama ve İlerleme) */
+        .controls {
+            padding: 20px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            border-bottom: 1px solid #e9ecef;
+        }
+
+        /* Arama Kutusu */
+        #searchInput {
+            width: 100%;
+            max-width: 350px;
+            padding: 10px 15px;
+            border: 1px solid #ced4da;
+            border-radius: 8px;
+            font-size: 16px;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        
+        #searchInput:focus {
+            outline: none;
+            border-color: #80bdff;
+            box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.25);
+        }
+        
+        /* İlerleme Göstergesi */
+        #progress {
+            font-size: 16px;
+            font-weight: 500;
+            background-color: #e9ecef;
+            padding: 10px 15px;
+            border-radius: 8px;
+            color: #495057;
+        }
+
+        /* Konum Listesi Alanı */
+        #location-list {
+            padding: 10px 30px 30px 30px;
+            max-height: 60vh;
+            overflow-y: auto;
+        }
+        
+        /* İlçe Başlıkları */
+        .ilce-title {
+            margin-top: 25px;
+            margin-bottom: 15px;
+            font-size: 22px;
+            color: #007bff;
+            border-bottom: 2px solid #e0e0e0;
+            padding-bottom: 8px;
+            text-transform: capitalize;
+        }
+        
+        /* Konum Listesi (ul) */
+        .location-group {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        /* Konum Elemanı (li) */
+        .location-item {
+            display: flex;
+            align-items: center;
+            padding: 15px 10px;
+            border-bottom: 1px solid #f1f1f1;
+            transition: background-color 0.2s;
+        }
+        
+        .location-item:last-child {
+            border-bottom: none;
+        }
+
+        .location-item:hover {
+            background-color: #f8f9fa;
+        }
+        
+        /* Ziyaret Edilmiş Konum Stili */
+        .location-item.visited .location-details {
+            text-decoration: line-through;
+            color: #999;
+        }
+
+        /* Checkbox */
+        .location-item input[type="checkbox"] {
+            margin-right: 15px;
+            min-width: 20px;
+            height: 20px;
+            cursor: pointer;
+        }
+        
+        .location-details {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .location-name {
+            font-weight: 600;
+            font-size: 17px;
+        }
+        
+        .location-address {
+            font-size: 14px;
+            color: #6c757d;
+            margin-top: 4px;
+        }
+        
+        /* Mobil Cihazlar için Ayarlamalar */
+        @media (max-width: 600px) {
+            body { padding: 10px; }
+            .controls { flex-direction: column; align-items: stretch; }
+            #searchInput { max-width: none; }
+            .header, .controls, #location-list { padding-left: 20px; padding-right: 20px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header"><h1>Şube Ziyaret Checklist</h1></div>
+        <div class="controls">
+            <input type="text" id="searchInput" placeholder="Şube, adres veya ilçe ara...">
+            <div id="progress">Yükleniyor...</div>
+        </div>
+        <div id="location-list"></div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const locationList = document.getElementById('location-list');
+            const searchInput = document.getElementById('searchInput');
+            const progressElement = document.getElementById('progress');
+            
+            // Cloudflare Worker URL'si
+            const PROXY_BASE_URL = 'https://shrill-mud-b84a.nikkumarzo.workers.dev'; 
+
+            let allLocations = [];
+
+            // --- Verileri Cloudflare Worker üzerinden çek ---
+            fetch(`${PROXY_BASE_URL}/get`)
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error('Sunucu yanıt vermiyor. Durum: ' + response.status);
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    // Gelen verinin bir dizi olup olmadığını kontrol et
+                    if (Array.isArray(data)) {
+                        allLocations = data;
+                        renderLocations(allLocations);
+                        updateProgress();
+                    } else {
+                        throw new Error("Sunucudan beklenen formatta veri gelmedi.");
+                    }
+                })
+                .catch(error => {
+                    console.error('Konumlar alınırken hata:', error);
+                    progressElement.textContent = "Veri Yüklenemedi!";
+                    locationList.innerHTML = `<p style="color:red; text-align:center;">Şubeler yüklenirken bir hata oluştu. Lütfen internet bağlantınızı kontrol edin ve tekrar deneyin.</p>`;
+                });
+
+            // Arama fonksiyonu: Şube adı, adres veya ilçe içinde arama yapar
+            searchInput.addEventListener('input', (e) => {
+                const searchTerm = e.target.value.toLowerCase().trim();
+                const filteredLocations = allLocations.filter(konum => 
+                    konum.konumAdi.toLowerCase().includes(searchTerm) ||
+                    konum.adres.toLowerCase().includes(searchTerm) ||
+                    (konum.ilce && konum.ilce.toLowerCase().includes(searchTerm))
+                );
+                renderLocations(filteredLocations);
+            });
+
+            // Konumları ilçelere göre gruplayıp ekrana çizen fonksiyon
+            function renderLocations(locationsToRender) {
+                const groupedByIlce = locationsToRender.reduce((acc, konum) => {
+                    const ilce = konum.ilce || 'Diğer';
+                    if (!acc[ilce]) acc[ilce] = [];
+                    acc[ilce].push(konum);
+                    return acc;
+                }, {});
+
+                locationList.innerHTML = '';
+                
+                for (const ilce in groupedByIlce) {
+                    const ilceTitle = document.createElement('h2');
+                    ilceTitle.className = 'ilce-title';
+                    ilceTitle.textContent = ilce;
+                    locationList.appendChild(ilceTitle);
+                    
+                    const ul = document.createElement('ul');
+                    ul.className = 'location-group';
+                    
+                    groupedByIlce[ilce].forEach(konum => {
+                        const li = document.createElement('li');
+                        li.className = 'location-item';
+                        li.dataset.id = konum.id;
+                        if (konum.ziyaret_edildi) {
+                            li.classList.add('visited');
+                        }
+                        li.innerHTML = `
+                            <input type="checkbox" ${konum.ziyaret_edildi ? 'checked' : ''}>
+                            <div class="location-details">
+                                <span class="location-name">${konum.konumAdi}</span>
+                                <span class="location-address">${konum.adres}</span>
+                            </div>`;
+                        ul.appendChild(li);
+                    });
+                    locationList.appendChild(ul);
+                }
+            }
+
+            // Checkbox durumunu Cloudflare Worker üzerinden veritabanına günceller
+            locationList.addEventListener('change', (e) => {
+                if (e.target.type === 'checkbox') {
+                    const listItem = e.target.closest('.location-item');
+                    const locationId = parseInt(listItem.dataset.id);
+                    const isChecked = e.target.checked;
+
+                    fetch(`${PROXY_BASE_URL}/update`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ id: locationId, durum: isChecked })
+                    })
+                    .then(response => {
+                        if (!response.ok) throw new Error('Güncelleme isteği sunucu tarafından reddedildi.');
+                        return response.json();
+                    })
+                    .then(data => {
+                        if (data.success) {
+                            // Sunucu onaylarsa, yerel veriyi ve arayüzü güncelle (tekrar fetch yapmaya gerek kalmaz)
+                            const locationInArray = allLocations.find(k => k.id === locationId);
+                            if (locationInArray) {
+                                locationInArray.ziyaret_edildi = isChecked;
+                            }
+                            listItem.classList.toggle('visited', isChecked);
+                            updateProgress();
+                        } else {
+                            alert('Sunucu güncellemeyi onaylamadı. Lütfen tekrar deneyin.');
+                            e.target.checked = !isChecked; 
+                        }
+                    })
+                    .catch(error => {
+                        console.error('Güncelleme hatası:', error);
+                        alert('Bir ağ hatası nedeniyle güncelleme yapılamadı.');
+                        e.target.checked = !isChecked;
+                    });
+                }
+            });
+
+            // Tamamlanma durumunu gösteren ilerleme sayacını günceller
+            function updateProgress() {
+                const total = allLocations.length;
+                if (total === 0 && progressElement.textContent !== "Veri Yüklenemedi!") {
+                    progressElement.textContent = "Veri bekleniyor...";
+                    return;
+                }
+                const visitedCount = allLocations.filter(k => k.ziyaret_edildi).length;
+                progressElement.textContent = `Tamamlanan: ${visitedCount} / ${total}`;
+            }
+        });
+    </script>
+</body>
+</html>
